@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import datetime as dt
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 import polars as pl
 import pytest
+from freezegun import freeze_time
 
 from wetterdienst import Settings
 from wetterdienst.io.compact import warning_text
@@ -92,6 +94,30 @@ def _walk(
     begin_response()
     list(values.query())
     return [dict(w) for w in recorded_warnings() if w["code"] == CODE]
+
+
+@pytest.mark.parametrize(
+    ("parameters", "periods"),
+    [
+        ([("10_minutes", "air_temperature"), ("daily", "kl")], "recent, now"),
+        ([("10_minutes", "air_temperature")], "now"),
+    ],
+)
+def test_empty_station_warning_names_the_periods_read(
+    parameters: list[tuple[str, str]], periods: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The daily dataset falls back to recent after midnight even when the request reaches only now."""
+    berlin = ZoneInfo("Europe/Berlin")
+    start = dt.datetime(2026, 6, 15, 0, 10, tzinfo=berlin)
+    end = dt.datetime(2026, 6, 15, 0, 30, tzinfo=berlin)
+    with freeze_time(end):
+        request = DwdObservationRequest(
+            parameters=parameters, start=start, end=end, settings=Settings(cache_disable=True)
+        )
+        (warning,) = _walk(request, _frame([]).drop("start_timestamp"), StationsFilter.ALL, monkeypatch)
+
+    assert [period.value for period in request.periods] == ["now"]
+    assert f" in the periods {periods}. " in warning["message"]
 
 
 def test_stations_named_by_id_that_all_begin_after_the_window_are_told(monkeypatch: pytest.MonkeyPatch) -> None:
