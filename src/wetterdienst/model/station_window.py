@@ -48,6 +48,7 @@ from wetterdienst.util.response_warnings import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from wetterdienst.model.request import TimeseriesRequest
     from wetterdienst.model.result import StationsResult
 
 log = get_one_line_logger(__name__)
@@ -226,15 +227,15 @@ _EMPTY_SELECTION = {
 _BY_PLACE = frozenset({StationsFilter.BY_RANK, StationsFilter.BY_DISTANCE, StationsFilter.BY_BBOX})
 
 
-def _lists_no_station(request: object) -> str:
-    """Say that the network lists no station for the parameters, and the periods where the request names some.
+def _lists_no_station(request: TimeseriesRequest) -> str:
+    """Say that the network lists no station for the parameters, and the periods it read, if any.
 
     The network as `provider/network` (`_warn_no_positions` names it so), the class name where the registry lacks it.
     """
     from wetterdienst.api import Wetterdienst  # noqa: PLC0415
 
     network = Wetterdienst._network_of(type(request)) or type(request).__name__  # noqa: SLF001
-    periods = ", ".join(period.value for period in sorted(getattr(request, "periods", None) or ()))
+    periods = ", ".join(period.value for period in sorted(request._periods_read()))  # noqa: SLF001
     return f"{network} lists no station for the requested parameters" + (
         f" in the periods {periods}" if periods else ""
     )
@@ -284,7 +285,7 @@ def warn_no_station_read(
             return
         kind = _EMPTY_SELECTION.get(stations._stations_filter)  # noqa: SLF001
         if kind is None:
-            why = _lists_no_station(getattr(stations, "request", None))
+            why = _lists_no_station(stations.request)
         else:
             why = kind.format(what="no station with a record in the window" if window else "no station")
         warn_response(
